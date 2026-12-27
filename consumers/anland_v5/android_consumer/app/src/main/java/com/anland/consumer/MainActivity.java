@@ -3627,6 +3627,10 @@ public class MainActivity extends Activity
                                 && virtualKeyboardView.getVisibility() == View.VISIBLE) {
                             virtualKeyboardView.hideWithAnimation(null);
                             scheduleDim.run();
+                        } else if (floatingAiBar != null
+                                && floatingAiBar.getVisibility() == View.VISIBLE) {
+                            floatingAiBar.setVisibility(View.GONE);
+                            scheduleDim.run();
                         } else {
                             assistiveMenuOpen = true;
                             wakeDot.run();
