@@ -1097,6 +1097,36 @@ public class MainActivity extends Activity
                 mWindowName = name.trim();
         }
 
+        // If launched from the home-screen icon with no explicit socket and the
+        // saved path is stale/missing, auto-discover the running Droidspaces
+        // container (preferring "ubuntu") so the launcher icon works as a
+        // permanent one-tap shortcut even across container restarts.
+        if (mSocketOverride == null && !isSocketFile(resolveSocketPath())) {
+            java.util.Map<String, String> sessions =
+                    DroidspacesAnland.runningSessions(DroidspacesAnland.show());
+            if (sessions != null && !sessions.isEmpty()) {
+                String pickedSock = null;
+                String pickedName = null;
+                for (java.util.Map.Entry<String, String> entry : sessions.entrySet()) {
+                    if (pickedSock == null) {
+                        pickedSock = entry.getKey();
+                        pickedName = entry.getValue();
+                    }
+                    if ("ubuntu".equalsIgnoreCase(entry.getValue())) {
+                        pickedSock = entry.getKey();
+                        pickedName = entry.getValue();
+                        break;
+                    }
+                }
+                if (pickedSock != null) {
+                    mSocketOverride = pickedSock;
+                    if (mWindowName == null || mWindowName.isEmpty()) {
+                        mWindowName = pickedName;
+                    }
+                }
+            }
+        }
+
         // Skip opening a duplicate: if another live window already targets this
         // socket, bring it to the front and drop this (freshly spawned) task.
         MainActivity existing = windowForSocket(resolveSocketPath());
