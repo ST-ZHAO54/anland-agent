@@ -3620,6 +3620,13 @@ public class MainActivity extends Activity
                             scheduleDim.run();
                         } else if (assistiveMenuOpen) {
                             hideMenu.run();
+                        } else if (systemIme != null && (systemIme.isImeVisible() || systemIme.isImeWanted())) {
+                            systemIme.hideSystemKeyboard();
+                            scheduleDim.run();
+                        } else if (virtualKeyboardView != null
+                                && virtualKeyboardView.getVisibility() == View.VISIBLE) {
+                            virtualKeyboardView.hideWithAnimation(null);
+                            scheduleDim.run();
                         } else {
                             assistiveMenuOpen = true;
                             wakeDot.run();
