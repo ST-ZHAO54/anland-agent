@@ -3550,6 +3550,26 @@ public class MainActivity extends Activity
 
         backdrop.setOnClickListener(v -> hideMenu.run());
 
+        menu.addView(makeMenuPairRow(
+                "\u590D\u5236", () -> {
+                    hideMenu.run();
+                    lifecycleHandler.postDelayed(() -> sendCtrlCombo(46), 60L);
+                },
+                "\u7C98\u8D34", () -> {
+                    hideMenu.run();
+                    lifecycleHandler.postDelayed(() -> sendCtrlCombo(47), 60L);
+                },
+                density));
+        menu.addView(makeMenuPairRow(
+                "\u7EC8\u7AEF\u590D\u5236", () -> {
+                    hideMenu.run();
+                    lifecycleHandler.postDelayed(() -> sendCtrlShiftCombo(46), 60L);
+                },
+                "\u7EC8\u7AEF\u7C98\u8D34", () -> {
+                    hideMenu.run();
+                    lifecycleHandler.postDelayed(() -> sendCtrlShiftCombo(47), 60L);
+                },
+                density));
         menu.addView(makeMenuItem("\u2328  \u5B89\u5353\u952E\u76D8", density, () -> {
             hideMenu.run();
             if (virtualKeyboardView != null
@@ -3716,6 +3736,55 @@ public class MainActivity extends Activity
         scheduleDim.run();
     }
 
+    private LinearLayout makeMenuPairRow(
+            String leftLabel, Runnable leftAction,
+            String rightLabel, Runnable rightAction,
+            float density) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        int m = Math.round(3f * density);
+        LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT);
+        rowLp.setMargins(0, m, 0, m);
+        row.setLayoutParams(rowLp);
+
+        TextView left = makeMenuHalfItem(leftLabel, density, leftAction);
+        LinearLayout.LayoutParams leftLp = new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        leftLp.setMargins(0, 0, m, 0);
+        left.setLayoutParams(leftLp);
+
+        TextView right = makeMenuHalfItem(rightLabel, density, rightAction);
+        LinearLayout.LayoutParams rightLp = new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        rightLp.setMargins(m, 0, 0, 0);
+        right.setLayoutParams(rightLp);
+
+        row.addView(left);
+        row.addView(right);
+        return row;
+    }
+
+    private TextView makeMenuHalfItem(String label, float density, Runnable action) {
+        TextView tv = new TextView(this);
+        tv.setText(label);
+        tv.setTextColor(Color.WHITE);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
+        tv.setGravity(Gravity.CENTER);
+        tv.setSingleLine(true);
+        int hPad = Math.round(8f * density);
+        int vPad = Math.round(9f * density);
+        tv.setPadding(hPad, vPad, hPad, vPad);
+        tv.setMinWidth(Math.round(72f * density));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setCornerRadius(12f * density);
+        bg.setColor(Color.argb(62, 120, 155, 95));
+        tv.setBackground(bg);
+        tv.setOnClickListener(v -> action.run());
+        return tv;
+    }
+
     private TextView makeMenuItem(String label, float density, Runnable action) {
         TextView tv = new TextView(this);
         tv.setText(label);
@@ -3823,6 +3892,26 @@ public class MainActivity extends Activity
                 mNative.sendKey(1, EVDEV_LEFTCTRL);
             }, 25L);
         }, 12L);
+    }
+
+    private void sendCtrlShiftCombo(int evdevCode) {
+        if (mNative == null || projectionDimLocked())
+            return;
+        final int EVDEV_LEFTCTRL = 29;
+        final int EVDEV_LEFTSHIFT = 42;
+        Log.d(TAG, "aiBar ctrl+shift+" + evdevCode);
+        mNative.sendKey(0, EVDEV_LEFTCTRL);
+        mNative.sendKey(0, EVDEV_LEFTSHIFT);
+        lifecycleHandler.postDelayed(() -> {
+            if (mNative == null) return;
+            mNative.sendKey(0, evdevCode);
+            lifecycleHandler.postDelayed(() -> {
+                if (mNative == null) return;
+                mNative.sendKey(1, evdevCode);
+                mNative.sendKey(1, EVDEV_LEFTSHIFT);
+                mNative.sendKey(1, EVDEV_LEFTCTRL);
+            }, 30L);
+        }, 16L);
     }
 
     private void updateAiBarPositionForIme() {
