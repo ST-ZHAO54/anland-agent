@@ -32,6 +32,7 @@ import android.util.SparseArray;
 import android.util.TypedValue;
 import android.view.Display;
 import android.view.Gravity;
+import android.view.HapticFeedbackConstants;
 import android.view.InputDevice;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
@@ -2693,6 +2694,7 @@ public class MainActivity extends Activity
         if (mHudOverlay != null) {
             mHudOverlay.applySystemInsets(insets);
         }
+        updateAiBarPositionForIme();
     
         relayout();
     }
@@ -2892,11 +2894,16 @@ public class MainActivity extends Activity
     // callback may not fire, so re-focus the surface here.
     @Override
     public void onImeVisibilityChanged(boolean visible) {
+        if (visible && virtualKeyboardView != null
+                && virtualKeyboardView.getVisibility() == View.VISIBLE) {
+            virtualKeyboardView.hideWithAnimation(null);
+        }
         if (!visible && surfaceView != null) {
             surfaceView.requestFocus();
             if (mRoot != null)
                 mRoot.post(this::syncPointerCapture);
         }
+        updateAiBarPositionForIme();
     }
 
     // ---- ImmersiveMode.Host ----
@@ -3391,6 +3398,9 @@ public class MainActivity extends Activity
         aiBar.addView(makeKeyAction("^C", density, btnH, () -> sendCtrlCombo(46)));
         aiBar.addView(makeKeyAction("^V", density, btnH, () -> sendCtrlCombo(47)));
         aiBar.addView(makeKeyAction("^L", density, btnH, () -> sendCtrlCombo(38)));
+        aiBar.addView(makeKeyAction("^A", density, btnH, () -> sendCtrlCombo(30)));
+        aiBar.addView(makeKeyAction("^E", density, btnH, () -> sendCtrlCombo(18)));
+        aiBar.addView(makeKeyAction("^U", density, btnH, () -> sendCtrlCombo(22)));
         aiBar.addView(makeKeyAction("^D", density, btnH, () -> sendCtrlCombo(32)));
         aiBar.addView(makeKeyAction("\u7C98\u8D34", density, btnH, this::pasteAndroidClipboard));
         TextView aiClose = makeAiKeyChip("\u00D7", density, btnH, true);
@@ -3508,6 +3518,10 @@ public class MainActivity extends Activity
 
         menu.addView(makeMenuItem("\u2328  \u5B89\u5353\u952E\u76D8", density, () -> {
             hideMenu.run();
+            if (virtualKeyboardView != null
+                    && virtualKeyboardView.getVisibility() == View.VISIBLE) {
+                virtualKeyboardView.hideWithAnimation(null);
+            }
             if (systemIme != null && !projectionDimLocked()) {
                 systemIme.toggleSystemKeyboard();
             }
@@ -3547,6 +3561,21 @@ public class MainActivity extends Activity
         dot.setOnTouchListener(new View.OnTouchListener() {
             private float downRawX, downRawY, startX, startY;
             private boolean dragging;
+            private boolean longPressed;
+            private final Runnable longPressTask = () -> {
+                if (!dragging && !assistiveMenuOpen) {
+                    longPressed = true;
+                    dot.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+                    if (virtualKeyboardView != null
+                            && virtualKeyboardView.getVisibility() == View.VISIBLE) {
+                        virtualKeyboardView.hideWithAnimation(null);
+                    }
+                    if (systemIme != null && !projectionDimLocked()) {
+                        systemIme.toggleSystemKeyboard();
+                    }
+                    scheduleDim.run();
+                }
+            };
 
             @Override
             public boolean onTouch(View v, MotionEvent ev) {
@@ -3557,13 +3586,16 @@ public class MainActivity extends Activity
                         startX = v.getX();
                         startY = v.getY();
                         dragging = false;
+                        longPressed = false;
                         wakeDot.run();
+                        dot.postDelayed(longPressTask, 380L);
                         return true;
                     case MotionEvent.ACTION_MOVE: {
                         float dx = ev.getRawX() - downRawX;
                         float dy = ev.getRawY() - downRawY;
                         if (!dragging && (Math.abs(dx) > touchSlop || Math.abs(dy) > touchSlop)) {
                             dragging = true;
+                            dot.removeCallbacks(longPressTask);
                             if (assistiveMenuOpen) {
                                 assistiveMenuOpen = false;
                                 menu.setVisibility(View.GONE);
@@ -3579,6 +3611,10 @@ public class MainActivity extends Activity
                         return true;
                     }
                     case MotionEvent.ACTION_UP:
+                        dot.removeCallbacks(longPressTask);
+                        if (longPressed) {
+                            return true;
+                        }
                         if (dragging) {
                             snapToEdge.run();
                             scheduleDim.run();
@@ -3610,6 +3646,7 @@ public class MainActivity extends Activity
                         }
                         return true;
                     case MotionEvent.ACTION_CANCEL:
+                        dot.removeCallbacks(longPressTask);
                         if (!assistiveMenuOpen) scheduleDim.run();
                         return true;
                     default:
@@ -3704,6 +3741,38 @@ public class MainActivity extends Activity
         mNative.sendKey(0, evdevCode);
         mNative.sendKey(1, evdevCode);
         mNative.sendKey(1, EVDEV_LEFTCTRL);
+    }
+
+    private void updateAiBarPositionForIme() {
+        if (floatingAiBar == null || mRoot == null)
+            return;
+        final float density = getResources().getDisplayMetrics().density;
+        final int gapPx = Math.round(8f * density);
+        if (mImeBottom > 0) {
+            int barH = floatingAiBar.getHeight();
+            if (barH <= 0) {
+                floatingAiBar.post(this::updateAiBarPositionForIme);
+                return;
+            }
+            float targetY = mRoot.getHeight() - mImeBottom - barH - gapPx;
+            floatingAiBar.setTranslationY(0f);
+            float maxY = Math.max(gapPx, targetY);
+            if (floatingAiBar.getY() > maxY) {
+                floatingAiBar.animate().y(maxY).setDuration(140L).start();
+            }
+        } else {
+            SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
+            float savedY = prefs.getFloat(KEY_AI_BAR_Y, -1f);
+            if (savedY >= 0f) {
+                floatingAiBar.animate().y(savedY).setDuration(140L).start();
+            } else {
+                int barH = floatingAiBar.getHeight();
+                if (barH > 0) {
+                    float baseY = mRoot.getHeight() - barH - Math.round(14f * density);
+                    floatingAiBar.animate().y(Math.max(gapPx, baseY)).setDuration(140L).start();
+                }
+            }
+        }
     }
 
     private void sendUtf8Text(String text) {
