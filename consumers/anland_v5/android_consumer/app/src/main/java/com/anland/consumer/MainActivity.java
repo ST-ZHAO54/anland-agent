@@ -3385,7 +3385,7 @@ public class MainActivity extends Activity
         aiBar.addView(makeKeyAction("Tab", density, btnH, () -> sendEvdevTap(15)));
         aiBar.addView(makeKeyAction("\u2191", density, btnH, () -> sendEvdevTap(103)));
         aiBar.addView(makeKeyAction("\u2193", density, btnH, () -> sendEvdevTap(108)));
-        aiBar.addView(makeKeyAction("\u21B5", density, btnH, () -> sendEvdevTap(28)));
+        aiBar.addView(makeKeyAction("Enter", density, btnH, () -> sendEvdevTap(28)));
         aiBar.addView(makeKeyAction("/", density, btnH, () -> sendUtf8Text("/")));
         aiBar.addView(makeKeyAction("@", density, btnH, () -> sendUtf8Text("@")));
         aiBar.addView(makeKeyAction("^C", density, btnH, () -> sendCtrlCombo(46)));
