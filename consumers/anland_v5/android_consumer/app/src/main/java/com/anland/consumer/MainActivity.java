@@ -3418,11 +3418,13 @@ public class MainActivity extends Activity
         });
 
         aiBar.addView(grip);
-        aiBar.addView(makeKeyAction("Esc", density, btnH, () -> sendEvdevTap(1)));
-        aiBar.addView(makeKeyAction("Tab", density, btnH, () -> sendEvdevTap(15)));
-        aiBar.addView(makeKeyAction("\u2191", density, btnH, () -> sendEvdevTap(103)));
-        aiBar.addView(makeKeyAction("\u2193", density, btnH, () -> sendEvdevTap(108)));
-        aiBar.addView(makeKeyAction("Enter", density, btnH, () -> sendEvdevTap(28)));
+        aiBar.addView(makeHoldKeyAction("Esc", density, btnH, 1));
+        aiBar.addView(makeHoldKeyAction("Tab", density, btnH, 15));
+        aiBar.addView(makeHoldKeyAction("\u2190", density, btnH, 105));
+        aiBar.addView(makeHoldKeyAction("\u2191", density, btnH, 103));
+        aiBar.addView(makeHoldKeyAction("\u2193", density, btnH, 108));
+        aiBar.addView(makeHoldKeyAction("\u2192", density, btnH, 106));
+        aiBar.addView(makeHoldKeyAction("Enter", density, btnH, 28));
         aiBar.addView(makeKeyAction("/", density, btnH, () -> sendUtf8Text("/")));
         aiBar.addView(makeKeyAction("@", density, btnH, () -> sendUtf8Text("@")));
         aiBar.addView(makeKeyAction("^C", density, btnH, () -> sendCtrlCombo(46)));
@@ -3437,6 +3439,8 @@ public class MainActivity extends Activity
         aiClose.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
         aiClose.setOnClickListener(v -> aiBar.setVisibility(View.GONE));
         aiBar.addView(aiClose);
+        aiBar.setFocusable(false);
+        aiBar.setFocusableInTouchMode(false);
         aiBar.setVisibility(View.GONE);
 
         FrameLayout.LayoutParams aiLp = new FrameLayout.LayoutParams(
@@ -3742,7 +3746,9 @@ public class MainActivity extends Activity
         tv.setTextColor(accent ? Color.rgb(185, 224, 150) : Color.WHITE);
         tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
         tv.setGravity(Gravity.CENTER);
-        int hPad = Math.round(9f * density);
+        tv.setFocusable(false);
+        tv.setFocusableInTouchMode(false);
+        int hPad = Math.round(7f * density);
         tv.setPadding(hPad, 0, hPad, 0);
         GradientDrawable bg = new GradientDrawable();
         bg.setCornerRadius(14f * density);
@@ -3750,15 +3756,41 @@ public class MainActivity extends Activity
         tv.setBackground(bg);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT, heightPx);
-        int m = Math.round(2.5f * density);
+        int m = Math.round(2f * density);
         lp.setMargins(m, 0, m, 0);
         tv.setLayoutParams(lp);
-        tv.setMinWidth(Math.round(34f * density));
+        tv.setMinWidth(Math.round(30f * density));
+        return tv;
+    }
+
+    private TextView makeHoldKeyAction(String label, float density, int heightPx, int evdevCode) {
+        TextView tv = makeAiKeyChip(label, density, heightPx, false);
+        tv.setClickable(true);
+        tv.setOnTouchListener((v, ev) -> {
+            if (mNative == null || projectionDimLocked())
+                return false;
+            switch (ev.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    v.setAlpha(0.55f);
+                    Log.d(TAG, "aiBar down evdev=" + evdevCode);
+                    mNative.sendKey(0, evdevCode);
+                    return true;
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_CANCEL:
+                    v.setAlpha(1.0f);
+                    Log.d(TAG, "aiBar up evdev=" + evdevCode);
+                    mNative.sendKey(1, evdevCode);
+                    return true;
+                default:
+                    return false;
+            }
+        });
         return tv;
     }
 
     private TextView makeKeyAction(String label, float density, int heightPx, Runnable action) {
         TextView tv = makeAiKeyChip(label, density, heightPx, false);
+        tv.setClickable(true);
         tv.setOnClickListener(v -> {
             v.setAlpha(0.55f);
             v.postDelayed(() -> v.setAlpha(1.0f), 90L);
@@ -3771,17 +3803,26 @@ public class MainActivity extends Activity
         if (mNative == null || projectionDimLocked())
             return;
         mNative.sendKey(0, evdevCode);
-        mNative.sendKey(1, evdevCode);
+        lifecycleHandler.postDelayed(() -> {
+            if (mNative != null) mNative.sendKey(1, evdevCode);
+        }, 25L);
     }
 
     private void sendCtrlCombo(int evdevCode) {
         if (mNative == null || projectionDimLocked())
             return;
         final int EVDEV_LEFTCTRL = 29;
+        Log.d(TAG, "aiBar ctrl+" + evdevCode);
         mNative.sendKey(0, EVDEV_LEFTCTRL);
-        mNative.sendKey(0, evdevCode);
-        mNative.sendKey(1, evdevCode);
-        mNative.sendKey(1, EVDEV_LEFTCTRL);
+        lifecycleHandler.postDelayed(() -> {
+            if (mNative == null) return;
+            mNative.sendKey(0, evdevCode);
+            lifecycleHandler.postDelayed(() -> {
+                if (mNative == null) return;
+                mNative.sendKey(1, evdevCode);
+                mNative.sendKey(1, EVDEV_LEFTCTRL);
+            }, 25L);
+        }, 12L);
     }
 
     private void updateAiBarPositionForIme() {
