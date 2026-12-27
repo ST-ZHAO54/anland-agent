@@ -1,0 +1,55 @@
+# ---- Build outputs ----
+build/
+build-*/
+build_*/
+cmake-build-*/
+*.o
+*.a
+*.so
+*.out
+anland-daemon.zip
+*.log
+
+# CMake
+CMakeCache.txt
+CMakeFiles/
+cmake_install.cmake
+Makefile
+compile_commands.json
+
+# ---- Android / Gradle ----
+.gradle/
+**/build/
+local.properties
+*.apk
+*.aab
+*.ap_
+*.dex
+*.keystore
+*.jks
+
+# NDK / native build
+.cxx/
+obj/
+.externalNativeBuild/
+
+# ---- KWin-verification private-header stubs (downloaded for syntax checks) ----
+.kwin-stubs/
+
+# ---- IDE ----
+.idea/
+*.iml
+.vscode/
+*.swp
+*~
+
+# ---- OS ----
+.DS_Store
+Thumbs.db
+# Local packaging and verification output
+artifacts/
+.cache/
+*.pkg.tar.*
+*.deb
+__pycache__/
+*.py[cod]

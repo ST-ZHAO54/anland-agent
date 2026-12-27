@@ -1,0 +1,91 @@
+Subject: [Smithay ff5fa7df] Backport compositor text-input helpers
+
+Backport only the text-injection helpers from Smithay commit
+be920fb5d41096bc3d57e432b7035f4bc2a4e58c (feat: add `ei_text` support),
+as used by the previously tested ANiri dependency 4cf0b62028039661477d482ec4758b687d8f4392.
+Adapt text-input request handling to the release's Dispatch API. Do not import
+the newer libei backend, unrelated APIs or any niri/Anland backend sources.
+
+This keeps the adapter's Android text-input-v3 behavior on niri v26.04
+without advancing its locked dependency versions.
+The compositor-input-method flag defaults to false for other backends.
+
+diff --git a/src/wayland/seat/keyboard.rs b/src/wayland/seat/keyboard.rs
+--- a/src/wayland/seat/keyboard.rs
++++ b/src/wayland/seat/keyboard.rs
+@@ -252,8 +252,8 @@
+     // text-input global bound due to clients doing lazy global binding.
+     text_input.set_focus(Some(surface.clone()));
+ 
+-    // Only notify on `enter` once we have an actual IME.
+-    if input_method.has_instance() {
++    // Notify for a real IME or the compositor-provided Android input method.
++    if input_method.has_instance() || text_input.compositor_input_method() {
+         text_input.enter();
+     }
+ }
+@@ -280,6 +280,8 @@
+ 
+         if input_method.has_instance() {
+             input_method.deactivate_input_method(state);
++        }
++        if input_method.has_instance() || text_input.compositor_input_method() {
+             text_input.leave();
+         }
+ 
+diff --git a/src/wayland/text_input/text_input_handle.rs b/src/wayland/text_input/text_input_handle.rs
+--- a/src/wayland/text_input/text_input_handle.rs
++++ b/src/wayland/text_input/text_input_handle.rs
+@@ -19,6 +19,7 @@
+     instances: Vec<Instance>,
+     focus: Option<WlSurface>,
+     active_text_input_id: Option<ObjectId>,
++    compositor_input_method: bool,
+ }
+ 
+ impl TextInput {
+@@ -124,6 +125,33 @@
+         inner.with_focused_client_all_text_inputs(|text_input, focus, _| {
+             text_input.enter(focus);
+         });
++    }
++
++    /// Have the compositor act as the input method for this seat.
++    ///
++    /// While enabled, `enter` is delivered to the focused text-input even when no real
++    /// `zwp_input_method_v2` is bound, so the compositor can `commit_string` into it (e.g. for
++    /// remote-desktop text injection). Toggling this sends `enter`/`leave` for the current
++    /// focus immediately; subsequent focus changes are handled by the keyboard focus logic.
++    pub fn set_compositor_input_method(&self, active: bool) {
++        {
++            let mut inner = self.inner.lock().unwrap();
++            if inner.compositor_input_method == active {
++                return;
++            }
++            inner.compositor_input_method = active;
++        }
++        if active {
++            self.enter();
++        } else {
++            self.leave();
++        }
++    }
++
++    /// Whether the compositor is currently acting as the input method for this seat
++    /// (see [`set_compositor_input_method`](Self::set_compositor_input_method)).
++    pub fn compositor_input_method(&self) -> bool {
++        self.inner.lock().unwrap().compositor_input_method
+     }
+ 
+     /// The `discard_state` is used when the input-method signaled that
+@@ -208,8 +236,8 @@
+             data.handle.increment_serial(resource);
+         }
+ 
+-        // Discard requests without any active input method instance.
+-        if !data.input_method_handle.has_instance() {
++        // The compositor may supply committed Android text without a Wayland IME.
++        if !data.input_method_handle.has_instance() && !data.handle.compositor_input_method() {
+             debug!("discarding text-input request without IME running");
+             return;
+         }

@@ -1,0 +1,98 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 8558e2e..d869ccc 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -172,3 +172,6 @@ install(TARGETS aquamarine)
+ install(DIRECTORY "include/aquamarine" DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
+ install(FILES ${CMAKE_BINARY_DIR}/aquamarine.pc
+         DESTINATION ${CMAKE_INSTALL_LIBDIR}/pkgconfig)
++
++# Generated self-contained public overlay: never link a second producer copy.
++include(src/backend/anland/anland.cmake)
+diff --git a/include/aquamarine/allocator/Allocator.hpp b/include/aquamarine/allocator/Allocator.hpp
+index 2dc1ee5..b43a4ae 100644
+--- a/include/aquamarine/allocator/Allocator.hpp
++++ b/include/aquamarine/allocator/Allocator.hpp
+@@ -27,5 +27,7 @@ namespace Aquamarine {
+         virtual int                                         drmFD()                                                                                                = 0;
+         virtual eAllocatorType                              type()                                                                                                 = 0;
+         virtual void                                        destroyBuffers();
++        virtual bool supportsBufferAge() { return true; }
++        virtual Hyprutils::Memory::CSharedPointer<IBuffer> nextBuffer(int* age) { return nullptr; }
+     };
+ };
+diff --git a/include/aquamarine/backend/Backend.hpp b/include/aquamarine/backend/Backend.hpp
+index bd55c7c..80eb80c 100644
+--- a/include/aquamarine/backend/Backend.hpp
++++ b/include/aquamarine/backend/Backend.hpp
+@@ -28,6 +28,7 @@ namespace Aquamarine {
+         AQ_BACKEND_DRM,
+         AQ_BACKEND_HEADLESS,
+         AQ_BACKEND_NULL,
++        AQ_BACKEND_ANLAND,
+     };
+ 
+     enum eBackendGPUDriver : uint32_t {
+@@ -77,6 +78,7 @@ namespace Aquamarine {
+     struct SPollFD {
+         int                       fd = -1;
+         std::function<void(void)> onSignal; /* call this when signaled */
++        uint32_t events = 1; // READABLE/WRITABLE mask
+     };
+ 
+     class IBackendImplementation {
+diff --git a/src/allocator/Swapchain.cpp b/src/allocator/Swapchain.cpp
+index edc4aff..426ed9f 100644
+--- a/src/allocator/Swapchain.cpp
++++ b/src/allocator/Swapchain.cpp
+@@ -63,6 +63,9 @@ SP<IBuffer> Aquamarine::CSwapchain::next(int* age) {
+     if (!allocator || options.length <= 0)
+         return nullptr;
+ 
++    if (!allocator->supportsBufferAge())
++        return allocator->nextBuffer(age);
++
+     lastAcquired = (lastAcquired + 1) % options.length;
+ 
+     if (age)
+diff --git a/src/backend/Backend.cpp b/src/backend/Backend.cpp
+index dbd7147..7f44197 100644
+--- a/src/backend/Backend.cpp
++++ b/src/backend/Backend.cpp
+@@ -3,6 +3,7 @@
+ #include <aquamarine/backend/Headless.hpp>
+ #include <aquamarine/backend/DRM.hpp>
+ #include <aquamarine/backend/Null.hpp>
++#include <aquamarine/backend/AnlandBackend.hpp>
+ #include <aquamarine/allocator/GBM.hpp>
+ #include <hyprutils/os/FileDescriptor.hpp>
+ #include <ranges>
+@@ -37,6 +38,7 @@ static void timespecAddNs(timespec* pTimespec, int64_t delta) {
+ 
+ static const char* backendTypeToName(eBackendType type) {
+     switch (type) {
++        case AQ_BACKEND_ANLAND: return "anland";
+         case AQ_BACKEND_DRM: return "drm";
+         case AQ_BACKEND_HEADLESS: return "headless";
+         case AQ_BACKEND_WAYLAND: return "wayland";
+@@ -75,7 +77,11 @@ Hyprutils::Memory::CSharedPointer<CBackend> Aquamarine::CBackend::create(const s
+     backend->log(AQ_LOG_DEBUG, "Creating an Aquamarine backend!");
+ 
+     for (auto const& b : backends) {
+-        if (b.backendType == AQ_BACKEND_WAYLAND) {
++        if (b.backendType == AQ_BACKEND_ANLAND) {
++            auto ref = SP<CAnlandBackend>(new CAnlandBackend(backend));
++            ref->self = ref;
++            backend->implementations.emplace_back(ref);
++        } else if (b.backendType == AQ_BACKEND_WAYLAND) {
+             auto ref = SP<CWaylandBackend>(new CWaylandBackend(backend));
+             backend->implementations.emplace_back(ref);
+             ref->self = ref;
+@@ -161,6 +167,7 @@ bool Aquamarine::CBackend::start() {
+ 
+     // TODO: obviously change this when (if) we add different allocators.
+     for (auto const& b : implementations) {
++        if (primaryAllocator) break;
+         if (b->drmFD() >= 0) {
+             auto fd = reopenDRMNode(b->drmFD());
+             if (fd < 0) {

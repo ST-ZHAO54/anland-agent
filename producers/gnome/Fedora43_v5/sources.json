@@ -1,0 +1,10 @@
+{
+  "sources": {
+    "mutter": {
+      "method": "dnf-source"
+    }
+  },
+  "patches": {
+    "mutter.patch": "8654b1d39e1d30fdb6ef473a126256d2f8e2c7235c7cd9a63dd391fa17d85430"
+  }
+}
