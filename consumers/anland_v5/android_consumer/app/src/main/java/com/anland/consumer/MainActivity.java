@@ -46,6 +46,8 @@ import android.view.ViewConfiguration;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
+import android.view.animation.AccelerateInterpolator;
+import android.view.animation.OvershootInterpolator;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
@@ -56,7 +58,9 @@ import com.anland.consumer.hud.HudOverlayView;
 import com.anland.consumer.hud.ProjectionAction;
 
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
 
 public class MainActivity extends Activity
         implements SurfaceHolder.Callback, SystemIME.Host, ImmersiveMode.Host {
@@ -3341,7 +3345,7 @@ public class MainActivity extends Activity
     private static final float DOT_ACTIVE_ALPHA = 0.92f;
     private static final float DOT_IDLE_ALPHA = 0.30f;
     private FrameLayout assistiveDot;
-    private LinearLayout assistiveMenu;
+    private final List<View> assistiveBubbles = new ArrayList<>();
     private View assistiveBackdrop;
     private LinearLayout floatingAiBar;
     private boolean assistiveMenuOpen;
@@ -3459,32 +3463,25 @@ public class MainActivity extends Activity
         floatingAiBar = aiBar;
         root.addView(aiBar, aiLp);
 
-        // Transparent backdrop to dismiss the AssistiveTouch menu when tapping outside.
+        // Subtle dim backdrop to dismiss the radial burst menu when tapping outside.
         View backdrop = new View(this);
-        backdrop.setBackgroundColor(Color.TRANSPARENT);
+        backdrop.setBackgroundColor(Color.argb(42, 0, 0, 0));
         backdrop.setVisibility(View.GONE);
         assistiveBackdrop = backdrop;
         root.addView(backdrop, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT));
 
-        // 2. AssistiveTouch menu panel (hidden until the white dot is tapped).
-        LinearLayout menu = new LinearLayout(this);
-        menu.setOrientation(LinearLayout.VERTICAL);
-        int menuPad = Math.round(8f * density);
-        menu.setPadding(menuPad, menuPad, menuPad, menuPad);
-        menu.setElevation(14f * density);
-        GradientDrawable menuBg = new GradientDrawable();
-        menuBg.setCornerRadius(18f * density);
-        menuBg.setColor(Color.argb(228, 28, 30, 36));
-        menuBg.setStroke(Math.max(1, Math.round(1f * density)), Color.argb(90, 255, 255, 255));
-        menu.setBackground(menuBg);
-        menu.setVisibility(View.GONE);
+        // 2. Radial burst ("大爆炸") circular action bubbles (hidden until dot is tapped).
+        final int bubbleSize = Math.round(50f * density);
+        final float innerRadius = 76f * density;
+        final float outerRadius = 136f * density;
+        assistiveBubbles.clear();
 
         // 3. iPhone AssistiveTouch-style floating white dot (auto-dim + edge snap).
         final int edgeMarginPx = Math.round(6f * density);
         FrameLayout dot = new FrameLayout(this);
-        dot.setElevation(12f * density);
+        dot.setElevation(14f * density);
         dot.setAlpha(DOT_IDLE_ALPHA);
         dot.setContentDescription("Assistive floating menu");
 
@@ -3541,36 +3538,51 @@ public class MainActivity extends Activity
         };
 
         Runnable hideMenu = () -> {
+            if (!assistiveMenuOpen && backdrop.getVisibility() != View.VISIBLE)
+                return;
             assistiveMenuOpen = false;
-            menu.setVisibility(View.GONE);
             backdrop.setVisibility(View.GONE);
+            float cx = dot.getX() + dot.getWidth() / 2f - bubbleSize / 2f;
+            float cy = dot.getY() + dot.getHeight() / 2f - bubbleSize / 2f;
+            for (View b : assistiveBubbles) {
+                b.animate().cancel();
+                b.animate()
+                        .x(cx)
+                        .y(cy)
+                        .scaleX(0.25f)
+                        .scaleY(0.25f)
+                        .alpha(0f)
+                        .setDuration(130L)
+                        .setStartDelay(0L)
+                        .setInterpolator(new AccelerateInterpolator())
+                        .withEndAction(() -> {
+                            if (!assistiveMenuOpen) {
+                                b.setVisibility(View.GONE);
+                            }
+                        })
+                        .start();
+            }
             dot.setAlpha(DOT_ACTIVE_ALPHA);
             scheduleDim.run();
         };
 
         backdrop.setOnClickListener(v -> hideMenu.run());
 
-        menu.addView(makeMenuPairRow(
-                "\u590D\u5236", () -> {
-                    hideMenu.run();
-                    lifecycleHandler.postDelayed(() -> sendCtrlCombo(46), 60L);
-                },
-                "\u7C98\u8D34", () -> {
-                    hideMenu.run();
-                    lifecycleHandler.postDelayed(() -> sendCtrlCombo(47), 60L);
-                },
-                density));
-        menu.addView(makeMenuPairRow(
-                "\u7EC8\u7AEF\u590D\u5236", () -> {
-                    hideMenu.run();
-                    lifecycleHandler.postDelayed(() -> sendCtrlShiftCombo(46), 60L);
-                },
-                "\u7EC8\u7AEF\u7C98\u8D34", () -> {
-                    hideMenu.run();
-                    lifecycleHandler.postDelayed(() -> sendCtrlShiftCombo(47), 60L);
-                },
-                density));
-        menu.addView(makeMenuItem("\u2328  \u5B89\u5353\u952E\u76D8", density, () -> {
+        final int darkBubbleColor = Color.argb(232, 34, 37, 45);
+        final int clipBubbleColor = Color.argb(232, 76, 108, 62);
+        final int termBubbleColor = Color.argb(232, 48, 104, 108);
+
+        final float[] bubbleRadii = new float[] {
+                innerRadius, innerRadius, innerRadius, innerRadius,
+                outerRadius, outerRadius, outerRadius, outerRadius
+        };
+        final float[] bubbleAnglesDeg = new float[] {
+                -60f, -20f, 20f, 60f,
+                -52f, -17f, 17f, 52f
+        };
+
+        // Inner ring: core keyboard & desktop controls.
+        addRadialBubble(root, bubbleSize, "\u2328\n\u5B89\u5353", darkBubbleColor, density, () -> {
             hideMenu.run();
             if (virtualKeyboardView != null
                     && virtualKeyboardView.getVisibility() == View.VISIBLE) {
@@ -3579,38 +3591,96 @@ public class MainActivity extends Activity
             if (systemIme != null && !projectionDimLocked()) {
                 systemIme.toggleSystemKeyboard();
             }
-        }));
-        menu.addView(makeMenuItem("\u25A6  \u5168\u952E\u76D8", density, () -> {
+        });
+        addRadialBubble(root, bubbleSize, "\u25A6\n\u5168\u952E", darkBubbleColor, density, () -> {
             hideMenu.run();
             toggleVirtualKeyboard();
             if (floatingAiBar != null) floatingAiBar.bringToFront();
             if (assistiveDot != null) assistiveDot.bringToFront();
-            if (assistiveMenu != null) assistiveMenu.bringToFront();
-        }));
-        menu.addView(makeMenuItem("\u2726  AI \u952E\u76D8", density, () -> {
+        });
+        addRadialBubble(root, bubbleSize, "\u2726\nAI", darkBubbleColor, density, () -> {
             hideMenu.run();
             boolean show = aiBar.getVisibility() != View.VISIBLE;
             aiBar.setVisibility(show ? View.VISIBLE : View.GONE);
             if (show) {
                 aiBar.bringToFront();
                 dot.bringToFront();
-                menu.bringToFront();
             }
-        }));
-        menu.addView(makeMenuItem("\u21BB  \u91CD\u8FDE\u684C\u9762", density, () -> {
+        });
+        addRadialBubble(root, bubbleSize, "\u21BB\n\u91CD\u8FDE", darkBubbleColor, density, () -> {
             hideMenu.run();
             if (surfaceReady && !projectionRequested()) {
                 cancelPendingReconnect();
                 reconnectNow(localSurface());
             }
-        }));
+        });
 
-        FrameLayout.LayoutParams menuLp = new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.WRAP_CONTENT,
-                FrameLayout.LayoutParams.WRAP_CONTENT,
-                Gravity.TOP | Gravity.START);
-        assistiveMenu = menu;
-        root.addView(menu, menuLp);
+        // Outer ring: GUI copy/paste & terminal copy/paste.
+        addRadialBubble(root, bubbleSize, "\u590D\u5236", clipBubbleColor, density, () -> {
+            hideMenu.run();
+            lifecycleHandler.postDelayed(() -> sendCtrlCombo(46), 70L);
+        });
+        addRadialBubble(root, bubbleSize, "\u7C98\u8D34", clipBubbleColor, density, () -> {
+            hideMenu.run();
+            lifecycleHandler.postDelayed(() -> sendCtrlCombo(47), 70L);
+        });
+        addRadialBubble(root, bubbleSize, "\u7EC8\u590D", termBubbleColor, density, () -> {
+            hideMenu.run();
+            lifecycleHandler.postDelayed(() -> sendCtrlShiftCombo(46), 70L);
+        });
+        addRadialBubble(root, bubbleSize, "\u7EC8\u8D34", termBubbleColor, density, () -> {
+            hideMenu.run();
+            lifecycleHandler.postDelayed(() -> sendCtrlShiftCombo(47), 70L);
+        });
+
+        Runnable showBurstMenu = () -> {
+            assistiveMenuOpen = true;
+            wakeDot.run();
+            backdrop.setVisibility(View.VISIBLE);
+            backdrop.bringToFront();
+            int rw = root.getWidth();
+            int rh = root.getHeight();
+            float dotCenterX = dot.getX() + dot.getWidth() / 2f;
+            float dotCenterY = dot.getY() + dot.getHeight() / 2f;
+            float dir = (dotCenterX < rw / 2f) ? 1f : -1f;
+            float startX = dotCenterX - bubbleSize / 2f;
+            float startY = dotCenterY - bubbleSize / 2f;
+            float minX = edgeMarginPx;
+            float minY = edgeMarginPx;
+            float maxX = Math.max(minX, rw - bubbleSize - edgeMarginPx);
+            float maxY = Math.max(minY, rh - bubbleSize - edgeMarginPx);
+
+            for (int i = 0; i < assistiveBubbles.size(); i++) {
+                View b = assistiveBubbles.get(i);
+                b.animate().cancel();
+                b.setX(startX);
+                b.setY(startY);
+                b.setScaleX(0.25f);
+                b.setScaleY(0.25f);
+                b.setAlpha(0f);
+                b.setVisibility(View.VISIBLE);
+                b.bringToFront();
+
+                double rad = Math.toRadians(bubbleAnglesDeg[i]);
+                float r = bubbleRadii[i];
+                float tx = startX + dir * (float) (Math.cos(rad) * r);
+                float ty = startY + (float) (Math.sin(rad) * r);
+                tx = Math.max(minX, Math.min(tx, maxX));
+                ty = Math.max(minY, Math.min(ty, maxY));
+
+                b.animate()
+                        .x(tx)
+                        .y(ty)
+                        .scaleX(1f)
+                        .scaleY(1f)
+                        .alpha(1f)
+                        .setDuration(220L)
+                        .setStartDelay(i * 18L)
+                        .setInterpolator(new OvershootInterpolator(1.15f))
+                        .start();
+            }
+            dot.bringToFront();
+        };
 
         dot.setOnTouchListener(new View.OnTouchListener() {
             private float downRawX, downRawY, startX, startY;
@@ -3651,9 +3721,7 @@ public class MainActivity extends Activity
                             dragging = true;
                             dot.removeCallbacks(longPressTask);
                             if (assistiveMenuOpen) {
-                                assistiveMenuOpen = false;
-                                menu.setVisibility(View.GONE);
-                                backdrop.setVisibility(View.GONE);
+                                hideMenu.run();
                             }
                         }
                         if (dragging && root.getWidth() > 0 && root.getHeight() > 0) {
@@ -3686,28 +3754,8 @@ public class MainActivity extends Activity
                             floatingAiBar.setVisibility(View.GONE);
                             scheduleDim.run();
                         } else {
-                            assistiveMenuOpen = true;
-                            wakeDot.run();
-                            backdrop.setVisibility(View.VISIBLE);
-                            backdrop.bringToFront();
-                            menu.setVisibility(View.VISIBLE);
-                            menu.bringToFront();
-                            dot.bringToFront();
-                            menu.post(() -> {
-                                int rw = root.getWidth();
-                                int rh = root.getHeight();
-                                int mw = menu.getWidth();
-                                int mh = menu.getHeight();
-                                float gap = 10f * density;
-                                float mx = v.getX() + v.getWidth() + gap;
-                                if (mx + mw > rw) {
-                                    mx = Math.max(gap, v.getX() - mw - gap);
-                                }
-                                float my = v.getY() + (v.getHeight() - mh) / 2f;
-                                my = Math.max(gap, Math.min(my, Math.max(gap, rh - mh - gap)));
-                                menu.setX(mx);
-                                menu.setY(my);
-                            });
+                            dot.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+                            showBurstMenu.run();
                         }
                         return true;
                     case MotionEvent.ACTION_CANCEL:
@@ -3736,77 +3784,29 @@ public class MainActivity extends Activity
         scheduleDim.run();
     }
 
-    private LinearLayout makeMenuPairRow(
-            String leftLabel, Runnable leftAction,
-            String rightLabel, Runnable rightAction,
-            float density) {
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        int m = Math.round(3f * density);
-        LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT);
-        rowLp.setMargins(0, m, 0, m);
-        row.setLayoutParams(rowLp);
-
-        TextView left = makeMenuHalfItem(leftLabel, density, leftAction);
-        LinearLayout.LayoutParams leftLp = new LinearLayout.LayoutParams(
-                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-        leftLp.setMargins(0, 0, m, 0);
-        left.setLayoutParams(leftLp);
-
-        TextView right = makeMenuHalfItem(rightLabel, density, rightAction);
-        LinearLayout.LayoutParams rightLp = new LinearLayout.LayoutParams(
-                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-        rightLp.setMargins(m, 0, 0, 0);
-        right.setLayoutParams(rightLp);
-
-        row.addView(left);
-        row.addView(right);
-        return row;
-    }
-
-    private TextView makeMenuHalfItem(String label, float density, Runnable action) {
+    private void addRadialBubble(
+            FrameLayout root, int sizePx, String label, int bgColor, float density, Runnable action) {
         TextView tv = new TextView(this);
         tv.setText(label);
         tv.setTextColor(Color.WHITE);
-        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, label.contains("\n") ? 10.5f : 11.5f);
+        tv.setLineSpacing(0f, 0.92f);
         tv.setGravity(Gravity.CENTER);
-        tv.setSingleLine(true);
-        int hPad = Math.round(8f * density);
-        int vPad = Math.round(9f * density);
-        tv.setPadding(hPad, vPad, hPad, vPad);
-        tv.setMinWidth(Math.round(72f * density));
+        tv.setElevation(13f * density);
+        tv.setVisibility(View.GONE);
         GradientDrawable bg = new GradientDrawable();
-        bg.setCornerRadius(12f * density);
-        bg.setColor(Color.argb(62, 120, 155, 95));
+        bg.setShape(GradientDrawable.OVAL);
+        bg.setColor(bgColor);
+        bg.setStroke(Math.max(1, Math.round(1.1f * density)), Color.argb(120, 255, 255, 255));
         tv.setBackground(bg);
-        tv.setOnClickListener(v -> action.run());
-        return tv;
-    }
-
-    private TextView makeMenuItem(String label, float density, Runnable action) {
-        TextView tv = new TextView(this);
-        tv.setText(label);
-        tv.setTextColor(Color.WHITE);
-        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
-        tv.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
-        int hPad = Math.round(14f * density);
-        int vPad = Math.round(10f * density);
-        tv.setPadding(hPad, vPad, hPad, vPad);
-        tv.setMinWidth(Math.round(132f * density));
-        GradientDrawable bg = new GradientDrawable();
-        bg.setCornerRadius(12f * density);
-        bg.setColor(Color.argb(40, 255, 255, 255));
-        tv.setBackground(bg);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT);
-        int m = Math.round(3f * density);
-        lp.setMargins(0, m, 0, m);
-        tv.setLayoutParams(lp);
-        tv.setOnClickListener(v -> action.run());
-        return tv;
+        tv.setOnClickListener(v -> {
+            v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+            action.run();
+        });
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
+                sizePx, sizePx, Gravity.TOP | Gravity.START);
+        root.addView(tv, lp);
+        assistiveBubbles.add(tv);
     }
 
     private TextView makeAiKeyChip(String label, float density, int heightPx, boolean accent) {
