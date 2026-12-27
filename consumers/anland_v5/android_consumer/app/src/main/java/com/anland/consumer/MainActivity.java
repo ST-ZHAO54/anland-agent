@@ -3940,6 +3940,10 @@ public class MainActivity extends Activity
     // ================================================================
     private boolean touchLongPressActive;
     private boolean touchLongPressFired;
+    private boolean twoFingerTapActive;
+    private long twoFingerDownTime;
+    private float twoFingerDownX0, twoFingerDownY0, twoFingerDownX1, twoFingerDownY1;
+    private float twoFingerMapX, twoFingerMapY;
     private float touchDownX, touchDownY, touchMapX, touchMapY;
     private Runnable touchLongPressTask;
 
@@ -3958,14 +3962,30 @@ public class MainActivity extends Activity
         touchLongPressActive = false;
     }
 
+    private void sendRightClickAt(float nativeX, float nativeY) {
+        if (mNative == null || projectionDimLocked())
+            return;
+        if (mRoot != null) {
+            mRoot.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+        }
+        final int BTN_RIGHT = 0x111;
+        mNative.sendMouseMotion(nativeX, nativeY, 0f, 0f);
+        mNative.sendMouseButton(BTN_RIGHT, true);
+        lifecycleHandler.postDelayed(() -> {
+            if (mNative != null) mNative.sendMouseButton(BTN_RIGHT, false);
+        }, 30L);
+    }
+
     private void handleAbsoluteLongPressRightClick(MotionEvent event) {
         if (mNative == null || projectionDimLocked()) {
             cancelTouchLongPress();
+            twoFingerTapActive = false;
             return;
         }
         int action = event.getActionMasked();
         int touchSlop = ViewConfiguration.get(this).getScaledTouchSlop();
         if (action == MotionEvent.ACTION_DOWN && event.getPointerCount() == 1) {
+            twoFingerTapActive = false;
             float[] mapped = mapViewToSurface(event.getX(), event.getY());
             if (mapped == null) {
                 cancelTouchLongPress();
@@ -3983,26 +4003,54 @@ public class MainActivity extends Activity
                         return;
                     touchLongPressFired = true;
                     touchLongPressActive = false;
-                    if (mRoot != null) {
-                        mRoot.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
-                    }
-                    final int BTN_RIGHT = 0x111;
-                    mNative.sendMouseMotion(touchMapX, touchMapY, 0f, 0f);
-                    mNative.sendMouseButton(BTN_RIGHT, true);
-                    lifecycleHandler.postDelayed(() -> {
-                        if (mNative != null) mNative.sendMouseButton(BTN_RIGHT, false);
-                    }, 30L);
+                    sendRightClickAt(touchMapX, touchMapY);
                 };
             }
             lifecycleHandler.removeCallbacks(touchLongPressTask);
             lifecycleHandler.postDelayed(touchLongPressTask, 480L);
-        } else if (action == MotionEvent.ACTION_POINTER_DOWN
-                || action == MotionEvent.ACTION_UP
-                || action == MotionEvent.ACTION_CANCEL) {
+        } else if (action == MotionEvent.ACTION_POINTER_DOWN) {
             cancelTouchLongPress();
-        } else if (action == MotionEvent.ACTION_MOVE && touchLongPressActive) {
-            if (Math.hypot(event.getX() - touchDownX, event.getY() - touchDownY) > touchSlop) {
+            if (event.getPointerCount() == 2) {
+                twoFingerDownX0 = event.getX(0);
+                twoFingerDownY0 = event.getY(0);
+                twoFingerDownX1 = event.getX(1);
+                twoFingerDownY1 = event.getY(1);
+                float midX = (twoFingerDownX0 + twoFingerDownX1) / 2f;
+                float midY = (twoFingerDownY0 + twoFingerDownY1) / 2f;
+                float[] mapped = mapViewToSurface(midX, midY);
+                if (mapped != null) {
+                    twoFingerMapX = mapped[0];
+                    twoFingerMapY = mapped[1];
+                    twoFingerDownTime = SystemClock.uptimeMillis();
+                    twoFingerTapActive = true;
+                } else {
+                    twoFingerTapActive = false;
+                }
+            } else {
+                twoFingerTapActive = false;
+            }
+        } else if (action == MotionEvent.ACTION_POINTER_UP && twoFingerTapActive
+                && event.getPointerCount() == 2) {
+            long elapsed = SystemClock.uptimeMillis() - twoFingerDownTime;
+            twoFingerTapActive = false;
+            if (elapsed <= 320L) {
+                touchLongPressFired = true;
+                sendRightClickAt(twoFingerMapX, twoFingerMapY);
+            }
+        } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+            cancelTouchLongPress();
+            twoFingerTapActive = false;
+        } else if (action == MotionEvent.ACTION_MOVE) {
+            if (touchLongPressActive
+                    && Math.hypot(event.getX() - touchDownX, event.getY() - touchDownY) > touchSlop) {
                 cancelTouchLongPress();
+            }
+            if (twoFingerTapActive && event.getPointerCount() == 2) {
+                double d0 = Math.hypot(event.getX(0) - twoFingerDownX0, event.getY(0) - twoFingerDownY0);
+                double d1 = Math.hypot(event.getX(1) - twoFingerDownX1, event.getY(1) - twoFingerDownY1);
+                if (d0 > touchSlop * 1.5 || d1 > touchSlop * 1.5) {
+                    twoFingerTapActive = false;
+                }
             }
         }
     }
