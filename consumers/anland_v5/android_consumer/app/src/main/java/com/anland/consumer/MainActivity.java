@@ -3938,6 +3938,75 @@ public class MainActivity extends Activity
     // ================================================================
     // Route touchscreen gestures and ordinary (non-captured) mouse events.
     // ================================================================
+    private boolean touchLongPressActive;
+    private boolean touchLongPressFired;
+    private float touchDownX, touchDownY, touchMapX, touchMapY;
+    private Runnable touchLongPressTask;
+
+    private float[] mapViewToSurface(float viewX, float viewY) {
+        if (surfaceScale <= 0f)
+            return null;
+        float nativeX = (viewX - surfaceOffsetX) / surfaceScale;
+        float nativeY = (viewY - surfaceOffsetY) / surfaceScale;
+        return new float[]{ nativeX, nativeY };
+    }
+
+    private void cancelTouchLongPress() {
+        if (touchLongPressTask != null) {
+            lifecycleHandler.removeCallbacks(touchLongPressTask);
+        }
+        touchLongPressActive = false;
+    }
+
+    private void handleAbsoluteLongPressRightClick(MotionEvent event) {
+        if (mNative == null || projectionDimLocked()) {
+            cancelTouchLongPress();
+            return;
+        }
+        int action = event.getActionMasked();
+        int touchSlop = ViewConfiguration.get(this).getScaledTouchSlop();
+        if (action == MotionEvent.ACTION_DOWN && event.getPointerCount() == 1) {
+            float[] mapped = mapViewToSurface(event.getX(), event.getY());
+            if (mapped == null) {
+                cancelTouchLongPress();
+                return;
+            }
+            touchDownX = event.getX();
+            touchDownY = event.getY();
+            touchMapX = mapped[0];
+            touchMapY = mapped[1];
+            touchLongPressActive = true;
+            touchLongPressFired = false;
+            if (touchLongPressTask == null) {
+                touchLongPressTask = () -> {
+                    if (!touchLongPressActive || mNative == null || projectionDimLocked())
+                        return;
+                    touchLongPressFired = true;
+                    touchLongPressActive = false;
+                    if (mRoot != null) {
+                        mRoot.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+                    }
+                    final int BTN_RIGHT = 0x111;
+                    mNative.sendMouseMotion(touchMapX, touchMapY, 0f, 0f);
+                    mNative.sendMouseButton(BTN_RIGHT, true);
+                    lifecycleHandler.postDelayed(() -> {
+                        if (mNative != null) mNative.sendMouseButton(BTN_RIGHT, false);
+                    }, 30L);
+                };
+            }
+            lifecycleHandler.removeCallbacks(touchLongPressTask);
+            lifecycleHandler.postDelayed(touchLongPressTask, 480L);
+        } else if (action == MotionEvent.ACTION_POINTER_DOWN
+                || action == MotionEvent.ACTION_UP
+                || action == MotionEvent.ACTION_CANCEL) {
+            cancelTouchLongPress();
+        } else if (action == MotionEvent.ACTION_MOVE && touchLongPressActive) {
+            if (Math.hypot(event.getX() - touchDownX, event.getY() - touchDownY) > touchSlop) {
+                cancelTouchLongPress();
+            }
+        }
+    }
+
     @Override
     public boolean onTouchEvent(MotionEvent event) {
         if (touchscreenGrabbed && event.isFromSource(InputDevice.SOURCE_TOUCHSCREEN))
@@ -3975,6 +4044,11 @@ public class MainActivity extends Activity
             if (cls == CLASSIFICATION_MULTI_FINGER_SWIPE || cls == CLASSIFICATION_PINCH)
                 return projecting() || handleTouchEvent(event);
             return handleMouseEvent(event);
+        }
+        handleAbsoluteLongPressRightClick(event);
+        if (touchLongPressFired && event.getActionMasked() == MotionEvent.ACTION_UP) {
+            touchLongPressFired = false;
+            return true;
         }
         return handleTouchEvent(event);
     }
