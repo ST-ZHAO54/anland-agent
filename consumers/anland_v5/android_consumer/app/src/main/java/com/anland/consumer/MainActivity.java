@@ -3341,8 +3341,6 @@ public class MainActivity extends Activity
     private static final String KEY_DOT_Y = "assistive_dot_y";
     private static final String KEY_AI_BAR_X = "assistive_ai_bar_x";
     private static final String KEY_AI_BAR_Y = "assistive_ai_bar_y";
-    private static final String KEY_WM_BAR_X = "assistive_wm_bar_x";
-    private static final String KEY_WM_BAR_Y = "assistive_wm_bar_y";
     private static final long DOT_IDLE_DIM_DELAY_MS = 3000L;
     private static final float DOT_ACTIVE_ALPHA = 0.92f;
     private static final float DOT_IDLE_ALPHA = 0.30f;
@@ -3350,7 +3348,6 @@ public class MainActivity extends Activity
     private final List<View> assistiveBubbles = new ArrayList<>();
     private View assistiveBackdrop;
     private LinearLayout floatingAiBar;
-    private LinearLayout floatingWmBar;
     private boolean assistiveMenuOpen;
     private Runnable dotIdleDimTask;
 
@@ -3466,107 +3463,6 @@ public class MainActivity extends Activity
         floatingAiBar = aiBar;
         root.addView(aiBar, aiLp);
 
-        // 1b. Floating Window Management bar (draggable by grip; toggled from white dot bubble).
-        LinearLayout wmBar = new LinearLayout(this);
-        wmBar.setOrientation(LinearLayout.HORIZONTAL);
-        wmBar.setGravity(Gravity.CENTER_VERTICAL);
-        wmBar.setPadding(barPad, Math.round(4f * density), barPad, Math.round(4f * density));
-        wmBar.setElevation(10f * density);
-        wmBar.setAlpha(0.94f);
-        GradientDrawable wmBarBg = new GradientDrawable();
-        wmBarBg.setCornerRadius(22f * density);
-        wmBarBg.setColor(Color.argb(220, 24, 28, 36));
-        wmBarBg.setStroke(Math.max(1, Math.round(1f * density)), Color.argb(110, 140, 195, 255));
-        wmBar.setBackground(wmBarBg);
-
-        TextView wmGrip = makeAiKeyChip("\u22EE", density, btnH, true);
-        wmGrip.setContentDescription("Drag window management bar");
-        wmGrip.setOnTouchListener(new View.OnTouchListener() {
-            private float downRawX, downRawY, startX, startY;
-            private boolean dragging;
-
-            @Override
-            public boolean onTouch(View v, MotionEvent ev) {
-                switch (ev.getActionMasked()) {
-                    case MotionEvent.ACTION_DOWN:
-                        downRawX = ev.getRawX();
-                        downRawY = ev.getRawY();
-                        startX = wmBar.getX();
-                        startY = wmBar.getY();
-                        dragging = false;
-                        wmBar.setAlpha(1.0f);
-                        return true;
-                    case MotionEvent.ACTION_MOVE: {
-                        float dx = ev.getRawX() - downRawX;
-                        float dy = ev.getRawY() - downRawY;
-                        if (!dragging && (Math.abs(dx) > touchSlop || Math.abs(dy) > touchSlop)) {
-                            dragging = true;
-                        }
-                        if (dragging && root.getWidth() > 0 && root.getHeight() > 0) {
-                            float maxX = Math.max(0, root.getWidth() - wmBar.getWidth());
-                            float maxY = Math.max(0, root.getHeight() - wmBar.getHeight());
-                            wmBar.setX(Math.max(0f, Math.min(startX + dx, maxX)));
-                            wmBar.setY(Math.max(0f, Math.min(startY + dy, maxY)));
-                        }
-                        return true;
-                    }
-                    case MotionEvent.ACTION_UP:
-                    case MotionEvent.ACTION_CANCEL:
-                        wmBar.setAlpha(0.94f);
-                        if (dragging) {
-                            prefs.edit()
-                                    .putFloat(KEY_WM_BAR_X, wmBar.getX())
-                                    .putFloat(KEY_WM_BAR_Y, wmBar.getY())
-                                    .apply();
-                        }
-                        return true;
-                    default:
-                        return false;
-                }
-            }
-        });
-
-        final int EVDEV_LEFTALT = 56;
-        final int EVDEV_LEFTMETA = 125;
-        wmBar.addView(wmGrip);
-        wmBar.addView(makeKeyAction("\u5168\u5C4F", density, btnH, () -> sendModCombo(EVDEV_LEFTALT, 87)));   // Alt+F11
-        wmBar.addView(makeKeyAction("\u6700\u5927", density, btnH, () -> sendModCombo(EVDEV_LEFTALT, 68)));   // Alt+F10
-        wmBar.addView(makeKeyAction("\u6700\u5C0F", density, btnH, () -> sendModCombo(EVDEV_LEFTMETA, 35)));  // Super+H
-        wmBar.addView(makeKeyAction("\u5DE6\u5206", density, btnH, () -> sendModCombo(EVDEV_LEFTMETA, 105))); // Super+Left
-        wmBar.addView(makeKeyAction("\u53F3\u5206", density, btnH, () -> sendModCombo(EVDEV_LEFTMETA, 106))); // Super+Right
-        wmBar.addView(makeKeyAction("\u79FB\u52A8", density, btnH, () -> sendModCombo(EVDEV_LEFTALT, 65)));   // Alt+F7
-        wmBar.addView(makeKeyAction("\u5207\u7A97", density, btnH, () -> sendModCombo(EVDEV_LEFTALT, 15)));   // Alt+Tab
-        wmBar.addView(makeKeyAction("\u603B\u89C8", density, btnH, () -> sendEvdevTap(EVDEV_LEFTMETA)));      // Super
-        TextView closeWinBtn = makeKeyAction("\u5173\u95ED", density, btnH, () -> sendModCombo(EVDEV_LEFTALT, 62)); // Alt+F4
-        GradientDrawable closeWinBg = new GradientDrawable();
-        closeWinBg.setCornerRadius(14f * density);
-        closeWinBg.setColor(Color.argb(175, 200, 68, 60));
-        closeWinBtn.setBackground(closeWinBg);
-        wmBar.addView(closeWinBtn);
-        TextView wmClose = makeAiKeyChip("\u00D7", density, btnH, true);
-        wmClose.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
-        wmClose.setOnClickListener(v -> wmBar.setVisibility(View.GONE));
-        wmBar.addView(wmClose);
-        wmBar.setFocusable(false);
-        wmBar.setFocusableInTouchMode(false);
-        wmBar.setVisibility(View.GONE);
-
-        FrameLayout.LayoutParams wmLp = new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.WRAP_CONTENT,
-                FrameLayout.LayoutParams.WRAP_CONTENT);
-        float savedWmX = prefs.getFloat(KEY_WM_BAR_X, -1f);
-        float savedWmY = prefs.getFloat(KEY_WM_BAR_Y, -1f);
-        if (savedWmX >= 0f && savedWmY >= 0f) {
-            wmLp.gravity = Gravity.TOP | Gravity.START;
-            wmBar.setX(savedWmX);
-            wmBar.setY(savedWmY);
-        } else {
-            wmLp.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
-            wmLp.topMargin = Math.round(42f * density);
-        }
-        floatingWmBar = wmBar;
-        root.addView(wmBar, wmLp);
-
         // Subtle dim backdrop to dismiss the radial burst menu when tapping outside.
         View backdrop = new View(this);
         backdrop.setBackgroundColor(Color.argb(42, 0, 0, 0));
@@ -3676,17 +3572,16 @@ public class MainActivity extends Activity
         final int clipBubbleColor = Color.argb(232, 76, 108, 62);
         final int termBubbleColor = Color.argb(232, 48, 104, 108);
 
-        final int wmBubbleColor = Color.argb(232, 56, 86, 128);
         final float[] bubbleRadii = new float[] {
                 innerRadius, innerRadius, innerRadius, innerRadius,
-                outerRadius, outerRadius, outerRadius, outerRadius, outerRadius
+                outerRadius, outerRadius, outerRadius, outerRadius
         };
         final float[] bubbleAnglesDeg = new float[] {
                 -60f, -20f, 20f, 60f,
-                -68f, -34f, 0f, 34f, 68f
+                -52f, -17f, 17f, 52f
         };
 
-        // Inner ring: core keyboard & window controls.
+        // Inner ring: core keyboard & desktop controls.
         addRadialBubble(root, bubbleSize, "\u2328\n\u5B89\u5353", darkBubbleColor, density, () -> {
             hideMenu.run();
             if (virtualKeyboardView != null
@@ -3701,7 +3596,6 @@ public class MainActivity extends Activity
             hideMenu.run();
             toggleVirtualKeyboard();
             if (floatingAiBar != null) floatingAiBar.bringToFront();
-            if (floatingWmBar != null) floatingWmBar.bringToFront();
             if (assistiveDot != null) assistiveDot.bringToFront();
         });
         addRadialBubble(root, bubbleSize, "\u2726\nAI", darkBubbleColor, density, () -> {
@@ -3713,17 +3607,15 @@ public class MainActivity extends Activity
                 dot.bringToFront();
             }
         });
-        addRadialBubble(root, bubbleSize, "\u229E\n\u7A97\u53E3", wmBubbleColor, density, () -> {
+        addRadialBubble(root, bubbleSize, "\u21BB\n\u91CD\u8FDE", darkBubbleColor, density, () -> {
             hideMenu.run();
-            boolean show = wmBar.getVisibility() != View.VISIBLE;
-            wmBar.setVisibility(show ? View.VISIBLE : View.GONE);
-            if (show) {
-                wmBar.bringToFront();
-                dot.bringToFront();
+            if (surfaceReady && !projectionRequested()) {
+                cancelPendingReconnect();
+                reconnectNow(localSurface());
             }
         });
 
-        // Outer ring: copy/paste, terminal copy/paste, and reconnect.
+        // Outer ring: GUI copy/paste & terminal copy/paste.
         addRadialBubble(root, bubbleSize, "\u590D\u5236", clipBubbleColor, density, () -> {
             hideMenu.run();
             lifecycleHandler.postDelayed(() -> sendCtrlCombo(46), 70L);
@@ -3739,13 +3631,6 @@ public class MainActivity extends Activity
         addRadialBubble(root, bubbleSize, "\u7EC8\u8D34", termBubbleColor, density, () -> {
             hideMenu.run();
             lifecycleHandler.postDelayed(() -> sendCtrlShiftCombo(47), 70L);
-        });
-        addRadialBubble(root, bubbleSize, "\u21BB\n\u91CD\u8FDE", darkBubbleColor, density, () -> {
-            hideMenu.run();
-            if (surfaceReady && !projectionRequested()) {
-                cancelPendingReconnect();
-                reconnectNow(localSurface());
-            }
         });
 
         Runnable showBurstMenu = () -> {
@@ -3867,10 +3752,6 @@ public class MainActivity extends Activity
                         } else if (floatingAiBar != null
                                 && floatingAiBar.getVisibility() == View.VISIBLE) {
                             floatingAiBar.setVisibility(View.GONE);
-                            scheduleDim.run();
-                        } else if (floatingWmBar != null
-                                && floatingWmBar.getVisibility() == View.VISIBLE) {
-                            floatingWmBar.setVisibility(View.GONE);
                             scheduleDim.run();
                         } else {
                             dot.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
@@ -3994,22 +3875,6 @@ public class MainActivity extends Activity
         lifecycleHandler.postDelayed(() -> {
             if (mNative != null) mNative.sendKey(1, evdevCode);
         }, 25L);
-    }
-
-    private void sendModCombo(int modEvdev, int keyEvdev) {
-        if (mNative == null || projectionDimLocked())
-            return;
-        Log.d(TAG, "wmBar mod=" + modEvdev + "+" + keyEvdev);
-        mNative.sendKey(0, modEvdev);
-        lifecycleHandler.postDelayed(() -> {
-            if (mNative == null) return;
-            mNative.sendKey(0, keyEvdev);
-            lifecycleHandler.postDelayed(() -> {
-                if (mNative == null) return;
-                mNative.sendKey(1, keyEvdev);
-                mNative.sendKey(1, modEvdev);
-            }, 30L);
-        }, 16L);
     }
 
     private void sendCtrlCombo(int evdevCode) {
